@@ -3,11 +3,12 @@ from contextlib import contextmanager
 
 from .model import dump, load, require
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 AIR = ('bags', 'valve_orders', 'gas_ledger')
 RIVER = ('reaches', 'water_batches', 'station_ledger')
 ANCHORS = ('anchor_sections', 'overload_records', 'repair_witnesses')
 TABLES = AIR + RIVER + ANCHORS
+HANDOFFS = ('handoffs',)
 DOMAINS = {'air': AIR + ('repair_witnesses',), 'river': RIVER, 'anchors': ANCHORS}
 
 
@@ -56,6 +57,12 @@ def initialize(db):
                   BEGIN SELECT RAISE(ABORT, 'immutable configuration'); END''')
     db.execute('''CREATE TRIGGER immutable_scene BEFORE DELETE ON scenarios
                   BEGIN SELECT RAISE(ABORT, 'immutable configuration'); END''')
+    db.execute('''CREATE TABLE handoffs (
+        id TEXT PRIMARY KEY, source TEXT NOT NULL REFERENCES scenarios,
+        successor TEXT, version INTEGER NOT NULL,
+        state TEXT NOT NULL, transfer TEXT NOT NULL, request TEXT NOT NULL, data TEXT NOT NULL)''')
+    db.execute('''CREATE TRIGGER immutable_handoff BEFORE DELETE ON handoffs
+                  BEGIN SELECT RAISE(ABORT, 'immutable handoff'); END''')
     db.execute(f'PRAGMA user_version={SCHEMA_VERSION}')
 
 

@@ -4,7 +4,7 @@ import sqlite3
 import sys
 from pathlib import Path
 
-from . import simulation
+from . import handoff, simulation
 from .model import Rejected, dump, load
 from .storage import connect
 
@@ -17,6 +17,9 @@ def parser():
     commands.add_parser('demo')
     commands.add_parser('step').add_argument('json', help='请求 JSON 文件，- 表示标准输入')
     commands.add_parser('show').add_argument('scene')
+    handoff_cli = commands.add_parser('handoff').add_subparsers(dest='action', required=True)
+    handoff_cli.add_parser('step').add_argument('json', help='交班单 JSON 文件，- 表示标准输入')
+    handoff_cli.add_parser('show').add_argument('scene')
     audit = commands.add_parser('audit')
     audit.add_argument('scene')
     audit.add_argument('--version', type=int)
@@ -43,7 +46,12 @@ def main(argv=None):
             if action in ('init', 'step'):
                 obj = load(sys.stdin.read() if args.json == '-' else Path(args.json).read_text(encoding='utf-8'))
             with connect(args.db) as db:
-                if action == 'init':
+                if args.command == 'handoff':
+                    if action == 'step':
+                        result = handoff.handoff(db, obj)
+                    else:
+                        result = handoff.handoff_show(db, args.scene)
+                elif action == 'init':
                     result = simulation.start(db, obj)
                 elif action == 'step':
                     result = simulation.step(db, obj, domain or 'joint')

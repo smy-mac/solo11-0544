@@ -28,6 +28,8 @@ python3 -B -m unittest discover -s tests -v
 | `air step JSON` | 只推进 `air` |
 | `river step JSON` | 只推进 `river` |
 | `anchors step JSON` | 只推进 `anchors` |
+| `handoff step JSON` | 联合场景交班，建立接班账或登记交班单 |
+| `handoff show SCENE` | 查询交班单、快照在途水批与待办阀令、交付执行追踪 |
 | `show SCENE` | 显示期初配置、当前版本和所有适用事实 |
 | `air show SCENE`、`river show SCENE`、`anchors show SCENE` | 显示对应独立场景或联合场景域事实 |
 | `audit SCENE [--version N]` | 版本 0 到当前版本，省略时取当前版本 |
@@ -91,10 +93,22 @@ python3 -B -m unittest discover -s tests -v
 | `ACTION_CONFLICT`、`STALE_WITNESS`、`WITNESS_USED` | 同段动作互斥、代次不符、见证号冲突或复用 |
 | `REPAIR_STATE`、`REPAIR_VALVE`、`REPAIR_HEAD` | 修补状态、阀位或冻结水头不合要求 |
 | `RESET_STATE`、`RESET_HEAD` | 段未塌落，或冻结水头及满高校核未通过 |
+| `HANDOFF_DUPLICATE`、`HANDOFF_CLOSED`、`HANDOFF_EXPIRED` | 交班单重复或同号异载、交班生效后原账推进、FIRST_TICK 旧单断面过期 |
 | `GAS_BALANCE`、`WATER_BALANCE`、`LEDGER_INVARIANT` | 守恒或账本一致性检查失败 |
 | `SCHEMA_VERSION`、`IO_ERROR` | 数据库模式不兼容或文件、SQLite 错误 |
 
 同键同规范化请求返回原回执，即使场景已经推进。新键承担版本与拍号校验。业务拒绝和写入中断会回滚整笔事务。提交后回执丢失时，原键可取回回执。回执给出各域判断理由、气账及水批等相关标识、测站拍账或锚固裁定。
+
+## 交班与接班账
+
+联合场景在尚有剩余拍数时，可以把后续拍交给另一本具名场景账接着办，同一 SQLite 库内可多次交班。交班单字段为 `scene`（当前账）、`id`（单号，库内唯一）、`version`（当前版本，须与账面一致）、`successor`（接班场景名），可选 `transfer` 取 `IMMEDIATE`（默认）或 `FIRST_TICK`。
+
+- **接班账身份**：接班账从本地版本 0、本地拍号 0 开始，`ticks` 改为原演练剩余拍数，配置增加 `base_tick`（本账本地 0 对应的演练拍号）与 `handoff`（入账交班单号）。气账、水账、测站首峰、锚固与破损代次、已用见证全部按交班点快照续算；水批、阀令、气账等事实行保留原 ID 与签发账，两班同号分录按 `(scene,id)` 共存，不会互相覆盖。
+- **连续演练拍号**：域算式使用 `base_tick + 本地拍号` 作为演练拍号（水批到期、阀令到期、台账 ID 均按演练拍号）。接班回执在与演练拍号不同附 `exercise_tick`，教员可把每笔续办对回连续拍号。接班首拍按原演练下一拍收水并冻结水头，到期排气令同拍执行；阀位变化决定试算坝高，锚固裁定后的实际坝高决定本拍发出的水，新发水仍隔一拍到达。
+- **默认规则 `IMMEDIATE`（先正式交权）**：交班单提交即生效并建接班账，接班组独占下一拍；接班组报错时由它自行重报，原班任何新键实报一律 `HANDOFF_CLOSED`。交班生效的一刻起接班账即可代表实绩。
+- **备选规则 `FIRST_TICK`（随首拍交权）**：先登记交班单（`REGISTERED`，接班账尚未建立），交权与接班组第一笔合法实报在同一事务内提交；第一笔办成以前原班仍可补办实报，原班一旦推进，旧单指定断面转 `EXPIRED`，接班组按旧单报送退 `HANDOFF_EXPIRED`，须重新领单。接班组第一笔合法实报提交的一刻起接班账才代表实绩。
+- **排他与重试**：同一刻只准一本账推进，交班单最多办成一次；同单号同请求幂等取回，同号异载退 `HANDOFF_DUPLICATE`。交班生效后原班重试已提交报送仍取回原回执，换新键推进退 `HANDOFF_CLOSED`。
+- **查询与审计**：原账在交班点的历史视图仍显示水批在途、阀令待办；`handoff show` 可沿原身份追踪每笔在途水批后来在哪一拍交付、待办阀令在哪一拍执行。`audit` 可核对任一侧指定版本，包括接班账尚未推进的版本 0（FIRST_TICK 登记态亦可审）；交班链从不可变期初与事件逐账重办，接班期初快照被改成另一份状态、或交班单状态被改，都会列为差异。旧场景继续使用原入口，回执与无交班时完全一致。
 
 ## 首版之外
 
