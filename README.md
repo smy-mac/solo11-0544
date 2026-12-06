@@ -28,6 +28,8 @@ python3 -B -m unittest discover -s tests -v
 | `air step JSON` | 只推进 `air` |
 | `river step JSON` | 只推进 `river` |
 | `anchors step JSON` | 只推进 `anchors` |
+| `bypass open JSON` | 联合场景开一张旁排单 |
+| `bypass show SCENE` | 查旁排单状态、逐拍实绩与建议的剩余排法 |
 | `show SCENE` | 显示期初配置、当前版本和所有适用事实 |
 | `air show SCENE`、`river show SCENE`、`anchors show SCENE` | 显示对应独立场景或联合场景域事实 |
 | `audit SCENE [--version N]` | 版本 0 到当前版本，省略时取当前版本 |
@@ -59,6 +61,7 @@ python3 -B -m unittest discover -s tests -v
 | `repair` | `joint`、`air` | 可选，`segment`、`generation`、`witness` 全必填 |
 | `reset` | `joint`、`anchors` | 可选，`segment`、`generation`、`witness` 全必填，`joint` 另要求 `seal_generation`、`seal_witness` |
 | `inflow` | `joint`、`river` | U 外来水量，0–100 整数 m³，默认 0 |
+| `bypass` | `joint` | 本拍实排旁排水量，0–100 整数 m³，省略按 0；无旁排单时只能为 0 |
 | `heights.A`、`heights.B` | `river`、`anchors` | 均必填，取 0、1、2 m。河道使用有效高，锚固使用试算高 |
 | `u`、`d` | `anchors` | 均必填，取 0–12100 m，输入分母 1–1000 |
 
@@ -80,6 +83,24 @@ python3 -B -m unittest discover -s tests -v
 - 若 `u≤max(d,h)`，该段越坝量为零。否则需求 `2(u−max(d,h))s` m³，`d>h` 时 `s=1/2`，其他为 1。各路乘共同配给因子 `min(1,W_U/R)`，其中 `R` 是总需求。下泄 `min(W_D,d)` m³，本站读数 `d≥3/2` 时为 `HIGH`，保留首次达到最大读数的拍号。期初无读数时峰值为 `null`。
 - 水账两侧分别是期末 U、D、在途及下泄之和，与期初 U、D、在途及外入之和。终局的未达水批照常保留。`audit` 从不可变期初配置和事件重办，比较指定版本及以前的实体记录和回执，列出差异的实体、标识和版本。
 
+## 旁排单
+
+下游接水槽只收固定份量的水。教员可在两段均在服役的联合场景开一张旁排单，申报从下一拍起连续最多八拍的入流、允许旁排的拍号、每次固定排量和整单应交量，水量用整数立方米申报。每个开放拍可以排一次或不排，其余拍只能不排；最后一拍不开放，留给测站和锚固继续观察。单据必须在场景剩余拍数内，每个场景同时只办一张；结清后可再办。开单只保存旁排安排，不写水批、不扣水、不推进场景。
+
+| 开单字段 | 单位、范围 |
+| --- | --- |
+| `scene`、`key`、`version` | 同逐拍字段；同键同内容重送取原回执 |
+| `inflows` | 1–8 个 0–100 整数 m³，覆盖下一拍起的连续拍段 |
+| `open` | 允许旁排的拍号，须在拍段内且不含最后一拍 |
+| `amount` | 每次固定排量，1–100 整数 m³ |
+| `quota` | 整单应交量，整数 m³，须能由开放拍按固定份量精确交足 |
+
+只有能交足精确水量且整个拍段内两段都不发生塌落，才可开单。试算沿真实办理顺序逐拍走：收当拍到期的水批、冻结水头、判锚载、常规出流，再取当拍出流后仍在 D 的水旁排；同一拍刚发出、尚未到达 D 的水不能取。旁排量单独记 `total_bypass` 并从 D 扣除，自然出流 `total_out` 口径不变，逐拍与累计水量都对平；下一拍用扣水后的 D 存量和新到水批算冻结水头。
+
+办理期间不接收新阀令、破损、修补或复位，已在账上的阀位、待生效排气令和在途水批照常演进；逐拍 `inflow` 须与申报一致。实际仍逐拍走 `step`，用 `bypass` 报送本拍实排量，省略按零。教员可改用另一种排法，但这笔操作连同已入账的前缀必须还剩至少一种能完成原单的后续安排，否则拒绝；拒绝不推进拍号、不改水账、不耗单据窗口。观察拍通过后结单；结单后同号同内容重送仍取回原回执。审计按已提交的逐拍输入复算扣水及后续读数。
+
+建议排法按业务偏好给出实际将获益的一侧：先比锚固余量（拍段内最高锚载低者优先），再比高水位读数少者优先，再比下游水头峰值低者优先，最后旁排靠后者优先。`bypass show` 随时可查建议的剩余排法。
+
 ### 拒绝与重试
 
 | 错误码 | 条件 |
@@ -91,6 +112,10 @@ python3 -B -m unittest discover -s tests -v
 | `ACTION_CONFLICT`、`STALE_WITNESS`、`WITNESS_USED` | 同段动作互斥、代次不符、见证号冲突或复用 |
 | `REPAIR_STATE`、`REPAIR_VALVE`、`REPAIR_HEAD` | 修补状态、阀位或冻结水头不合要求 |
 | `RESET_STATE`、`RESET_HEAD` | 段未塌落，或冻结水头及满高校核未通过 |
+| `BYPASS_ACTIVE`、`BYPASS_INACTIVE`、`BYPASS_ANCHOR` | 已有在办旁排单、无在办单据却取水、两段不都在服役 |
+| `BYPASS_WINDOW`、`BYPASS_INFEASIBLE` | 拍段超出剩余拍数或末拍开放、无可行排法或再无可用窗口 |
+| `BYPASS_LOCKED`、`BYPASS_INFLOW` | 办理期间收到阀令、破损、修补或复位，入流与申报不符 |
+| `BYPASS_CLOSED_TICK`、`BYPASS_AMOUNT`、`BYPASS_QUOTA`、`BYPASS_WATER` | 未开放拍旁排、排量不符、超出应交余量、D 水量不足 |
 | `GAS_BALANCE`、`WATER_BALANCE`、`LEDGER_INVARIANT` | 守恒或账本一致性检查失败 |
 | `SCHEMA_VERSION`、`IO_ERROR` | 数据库模式不兼容或文件、SQLite 错误 |
 

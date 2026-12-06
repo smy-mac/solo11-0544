@@ -24,6 +24,9 @@ def parser():
         domain = commands.add_parser(name).add_subparsers(dest='action', required=True)
         domain.add_parser('step').add_argument('json', help='请求 JSON 文件，- 表示标准输入')
         domain.add_parser('show').add_argument('scene')
+    bypass = commands.add_parser('bypass').add_subparsers(dest='action', required=True)
+    bypass.add_parser('open').add_argument('json', help='旁排单 JSON 文件，- 表示标准输入')
+    bypass.add_parser('show').add_argument('scene')
     return cli
 
 
@@ -40,15 +43,18 @@ def main(argv=None):
             domain = args.command if hasattr(args, 'action') else None
             action = args.action if domain else args.command
             obj = None
-            if action in ('init', 'step'):
+            if action in ('init', 'step', 'open'):
                 obj = load(sys.stdin.read() if args.json == '-' else Path(args.json).read_text(encoding='utf-8'))
             with connect(args.db) as db:
                 if action == 'init':
                     result = simulation.start(db, obj)
                 elif action == 'step':
                     result = simulation.step(db, obj, domain or 'joint')
+                elif action == 'open':
+                    result = simulation.open_bypass(db, obj)
                 elif action == 'show':
-                    result = simulation.show(db, args.scene, domain)
+                    result = simulation.bypass_status(db, args.scene) if domain == 'bypass' \
+                        else simulation.show(db, args.scene, domain)
                 else:
                     result = simulation.audit(db, args.scene, args.version)
         print(dump(result))

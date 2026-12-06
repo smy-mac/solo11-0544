@@ -121,6 +121,8 @@ def request(obj, mode):
         allowed.add('reset')
     if mode in ('joint', 'river'):
         allowed.add('inflow')
+    if mode == 'joint':
+        allowed.add('bypass')
     if mode in ('river', 'anchors'):
         required.add('heights')
     if mode == 'anchors':
@@ -134,6 +136,8 @@ def request(obj, mode):
             require(value in ('HOLD', 'FILL', 'VENT'), 'INVALID_INPUT', 'valve')
     if 'inflow' in allowed:
         result['inflow'] = integer(obj.get('inflow', 0), 0, 100)
+    if 'bypass' in obj:
+        result['bypass'] = integer(obj['bypass'], 0, 100)
     if 'tear' in obj:
         result['tear'] = segment(obj['tear'])
     for name in ('repair', 'reset'):
@@ -143,4 +147,21 @@ def request(obj, mode):
         result['heights'] = {s: height(v) for s, v in fields(obj['heights'], SEGMENTS, SEGMENTS).items()}
     if mode == 'anchors':
         result.update(u=head(obj['u']), d=head(obj['d']))
+    return result
+
+
+def bypass_order(obj):
+    allowed = {'scene', 'key', 'version', 'inflows', 'open', 'amount', 'quota'}
+    fields(obj, allowed, allowed)
+    result = dict(scene=text(obj['scene']), key=text(obj['key']), version=integer(obj['version'], 0, 120))
+    inflows = obj['inflows']
+    require(type(inflows) is list and 1 <= len(inflows) <= 8, 'INVALID_INPUT', 'inflows 1..8')
+    result['inflows'] = [integer(value, 0, 100) for value in inflows]
+    windows = obj['open']
+    require(type(windows) is list, 'INVALID_INPUT', 'open')
+    windows = [integer(value, 1, 120) for value in windows]
+    require(len(set(windows)) == len(windows), 'INVALID_INPUT', 'open duplicate')
+    result['open'] = sorted(windows)
+    result['amount'] = integer(obj['amount'], 1, 100)
+    result['quota'] = integer(obj['quota'], 1, 800)
     return result

@@ -51,8 +51,9 @@ def advance(facts, frozen, heights):
     upstream, downstream = frozen['upstream'], frozen['downstream']
     upstream.update(volume=end_u, total_in=F(upstream['total_in']) + frozen['inflow'])
     downstream.update(volume=end_d, total_out=F(downstream['total_out']) + out)
-    require(end_u + end_d + sent + downstream['total_out'] == F(upstream['initial_volume'])
-            + F(downstream['initial_volume']) + upstream['total_in'], 'WATER_BALANCE', 'cumulative')
+    require(end_u + end_d + sent + downstream['total_out'] + F(downstream.get('total_bypass', 0))
+            == F(upstream['initial_volume']) + F(downstream['initial_volume'])
+            + upstream['total_in'], 'WATER_BALANCE', 'cumulative')
     if downstream['peak'] is None or d > F(downstream['peak']):
         downstream.update(peak=d, peak_tick=tick)
     facts.put('reaches', 'U', upstream)
@@ -65,4 +66,28 @@ def advance(facts, frozen, heights):
                   balance=dict(start=rhs, end=lhs), peak=downstream['peak'], peak_tick=downstream['peak_tick'],
                   total_out=downstream['total_out'], total_in=upstream['total_in'])
     facts.put('station_ledger', id_, ledger)
+    return ledger
+
+
+def bypass(facts, ledger, volume):
+    """当拍常规出流完成后，从仍在 D 的水中旁排固定份量。
+
+    旁排水量单独记 total_bypass，不并入自然出流 total_out；逐拍两侧
+    （期末 U、D、在途、下泄、旁排）与累计两侧都重新对平。"""
+    volume = F(volume)
+    downstream = facts.get('reaches', 'D')
+    end_d = F(downstream['volume'])
+    require(F(0) < volume <= end_d, 'BYPASS_WATER')
+    end_d -= volume
+    downstream.update(volume=end_d, total_bypass=F(downstream.get('total_bypass', 0)) + volume)
+    facts.put('reaches', 'D', downstream)
+    upstream = facts.get('reaches', 'U')
+    require(F(ledger['end_u']) + end_d + F(ledger['sent']) + F(ledger['out']) + volume
+            == F(ledger['balance']['start']), 'WATER_BALANCE', 'bypass')
+    require(F(ledger['end_u']) + end_d + F(ledger['sent']) + F(downstream['total_out'])
+            + F(downstream['total_bypass'])
+            == F(upstream['initial_volume']) + F(downstream['initial_volume'])
+            + F(upstream['total_in']), 'WATER_BALANCE', 'cumulative')
+    ledger.update(end_d=end_d, bypass=volume)
+    facts.put('station_ledger', ledger['id'], ledger)
     return ledger
