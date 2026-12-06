@@ -24,6 +24,12 @@ def parser():
         domain = commands.add_parser(name).add_subparsers(dest='action', required=True)
         domain.add_parser('step').add_argument('json', help='请求 JSON 文件，- 表示标准输入')
         domain.add_parser('show').add_argument('scene')
+    grading = commands.add_parser('review').add_subparsers(dest='action', required=True)
+    for name in ('paper', 'submit', 'amend'):
+        grading.add_parser(name).add_argument('json', help='请求 JSON 文件，- 表示标准输入')
+    view = grading.add_parser('show')
+    view.add_argument('scene')
+    view.add_argument('paper', nargs='?')
     return cli
 
 
@@ -36,6 +42,20 @@ def main(argv=None):
         if args.command == 'demo':
             from .exercises import demo
             result = demo()
+        elif args.command == 'review':
+            from . import review
+            obj = None
+            if args.action != 'show':
+                obj = load(sys.stdin.read() if args.json == '-' else Path(args.json).read_text(encoding='utf-8'))
+            with connect(args.db) as db:
+                if args.action == 'paper':
+                    result = review.create(db, obj)
+                elif args.action == 'submit':
+                    result = review.submit(db, obj)
+                elif args.action == 'amend':
+                    result = review.amend(db, obj)
+                else:
+                    result = review.show(db, args.scene, args.paper)
         else:
             domain = args.command if hasattr(args, 'action') else None
             action = args.action if domain else args.command

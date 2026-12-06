@@ -31,6 +31,10 @@ python3 -B -m unittest discover -s tests -v
 | `show SCENE` | 显示期初配置、当前版本和所有适用事实 |
 | `air show SCENE`、`river show SCENE`、`anchors show SCENE` | 显示对应独立场景或联合场景域事实 |
 | `audit SCENE [--version N]` | 版本 0 到当前版本，省略时取当前版本 |
+| `review paper JSON` | 在联合场景的已提交版本上建卷 |
+| `review submit JSON` | 交卷核卷，回执 `PASS`、`REJECTED` 或 `INVALID` |
+| `review amend JSON` | 凭退回单补报，只准改退回范围内的项目 |
+| `review show SCENE [PAPER]` | 查看题单、各次回执及退回单的后继 |
 | `demo` | 在临时库执行六份合成夹具，含对照组、失败理由、重开和复算 |
 
 `--db PATH` 写在子命令之前。成功输出为标准输出 JSON，业务或输入错误为标准错误 JSON，退出码 2。审计发现差异时输出报告并返回 1。CLI 帮助列出参数。
@@ -95,6 +99,21 @@ python3 -B -m unittest discover -s tests -v
 | `SCHEMA_VERSION`、`IO_ERROR` | 数据库模式不兼容或文件、SQLite 错误 |
 
 同键同规范化请求返回原回执，即使场景已经推进。新键承担版本与拍号校验。业务拒绝和写入中断会回滚整笔事务。提交后回执丢失时，原键可取回回执。回执给出各域判断理由、气账及水批等相关标识、测站拍账或锚固裁定。
+
+## 联合核卷与补报
+
+`review paper` 在联合场景选一个已提交版本建卷：`version` 为起点版本，拍段从下一拍开始，`beats` 列 1–4 拍，每拍给定 `inflow`（默认 0）和允许的阀令组合 `combos`（空对象表示省略阀令），各拍组合数之积即轨迹总数至多 64。`review submit` 交卷：`reports` 至多十条，每条有稳定 `id`、`tick` 和唯一断言——`height`（A 或 B 的有效坝高 0/1/2 m）、`head`（下游冻结水头）或 `status`（测站状态 `NORMAL`/`HIGH`）。核卷在内存库中从该版本已有的气量、待生效阀令、锚固状态和在途水批续走每条轨迹，用实际结果按精确分数对照报数；试算不推进实账、不消耗实账阀令。中途被正常业务规则拒绝的组合不能用来签过。
+
+- `PASS`：存在一条贯穿所有报数的合法轨迹，回执附该轨迹的逐拍阀令与读数及每条报数的实际值。
+- `REJECTED`：回执给出一组极小冲突报数——删去其中任何一条即恢复相容。可选策略 `earliest`（默认，收窄到最早出现矛盾的那一拍，回执附该拍号）或 `fewest`（退回条数最少，同规模按编号排序取第一组）。补报沿用退回单上的策略。
+- `INVALID`：题单连一条走完整段的合法轨迹都没有，回执附各轨迹失败的拍号与错误码，学生不能补报。
+
+`review amend` 凭退回单（`slip` 为退回回执的请求号）补报：只准给出退回范围内项目的新报数，夹带未退回项目整次拒绝且原退回单仍可用。补报与交卷共用同键幂等规则；退回单一旦有了后继（通过或新的退回），再用旧单补报即 `SLIP_SUPERSEDED`，已入账的卷子不被覆盖。`review show` 列出题单、各次回执和每张退回单的后继。核卷记录保存在独立的 `review_papers`、`review_events` 表（模式版本 2，旧库打开时自动增补），不参与实账守恒与审计。
+
+| 错误码 | 条件 |
+| --- | --- |
+| `PAPER_CONFLICT`、`PAPER_NOT_FOUND` | 题单标识载荷不同、题单缺失 |
+| `SLIP_NOT_FOUND`、`SLIP_SUPERSEDED`、`AMEND_SCOPE` | 退回单缺失或不是退回回执、退回单已有后继、补报超出退回范围 |
 
 ## 首版之外
 

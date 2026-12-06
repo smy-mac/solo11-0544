@@ -3,7 +3,7 @@ from contextlib import contextmanager
 
 from .model import dump, load, require
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 AIR = ('bags', 'valve_orders', 'gas_ledger')
 RIVER = ('reaches', 'water_batches', 'station_ledger')
 ANCHORS = ('anchor_sections', 'overload_records', 'repair_witnesses')
@@ -30,10 +30,12 @@ def connect(path):
         db.execute('PRAGMA recursive_triggers=ON')
         with transaction(db, write=True):
             version = db.execute('PRAGMA user_version').fetchone()[0]
-            require(version in (0, SCHEMA_VERSION), 'SCHEMA_VERSION', str(version))
+            require(0 <= version <= SCHEMA_VERSION, 'SCHEMA_VERSION', str(version))
             if version == 0:
                 require(not db.execute('SELECT name FROM sqlite_master').fetchone(), 'SCHEMA_VERSION', 'unversioned database')
                 initialize(db)
+            elif version < SCHEMA_VERSION:
+                migrate(db)
         yield db
     finally:
         db.close()
@@ -56,6 +58,28 @@ def initialize(db):
                   BEGIN SELECT RAISE(ABORT, 'immutable configuration'); END''')
     db.execute('''CREATE TRIGGER immutable_scene BEFORE DELETE ON scenarios
                   BEGIN SELECT RAISE(ABORT, 'immutable configuration'); END''')
+    review_schema(db)
+    db.execute(f'PRAGMA user_version={SCHEMA_VERSION}')
+
+
+def review_schema(db):
+    db.execute('''CREATE TABLE review_papers (
+        scene TEXT NOT NULL REFERENCES scenarios, id TEXT NOT NULL, data TEXT NOT NULL,
+        PRIMARY KEY (scene, id))''')
+    db.execute('''CREATE TABLE review_events (
+        scene TEXT NOT NULL REFERENCES scenarios, key TEXT NOT NULL, paper TEXT NOT NULL,
+        kind TEXT NOT NULL, slip TEXT, request TEXT NOT NULL, reports TEXT NOT NULL,
+        receipt TEXT NOT NULL, strategy TEXT NOT NULL,
+        PRIMARY KEY (scene, key))''')
+    for action in ('UPDATE', 'DELETE'):
+        db.execute(f'''CREATE TRIGGER immutable_review_events_{action.lower()} BEFORE {action} ON review_events
+                        BEGIN SELECT RAISE(ABORT, 'immutable review event'); END''')
+        db.execute(f'''CREATE TRIGGER immutable_review_papers_{action.lower()} BEFORE {action} ON review_papers
+                        BEGIN SELECT RAISE(ABORT, 'immutable review paper'); END''')
+
+
+def migrate(db):
+    review_schema(db)
     db.execute(f'PRAGMA user_version={SCHEMA_VERSION}')
 
 
