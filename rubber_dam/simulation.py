@@ -65,6 +65,8 @@ def step(db, obj, mode='joint', *, fault=None):
     with transaction(db, write=True):
         cfg, version, previous_tick = scenario(db, scene)
         require(cfg['mode'] == mode, 'MODE_MISMATCH', mode)
+        drill = bool(cfg.get('backflow'))
+        require(drill or 'tailwater' not in req, 'INVALID_INPUT', 'tailwater')
         prior = db.execute('SELECT request,receipt FROM events WHERE scene=? AND key=?', (scene, key)).fetchone()
         if prior:
             require(prior[0] == dump(req), 'KEY_CONFLICT', key)
@@ -74,10 +76,10 @@ def step(db, obj, mode='joint', *, fault=None):
         require(tick <= cfg['ticks'], 'SCENE_COMPLETE')
         new_version = version + 1
         facts = Facts(db, scene, new_version)
-        frozen = river.freeze(facts, tick, req['inflow']) if 'inflow' in req else None
+        frozen = river.freeze(facts, tick, req['inflow'], req.get('tailwater', 0)) if 'inflow' in req else None
         u = frozen['u'] if frozen else req.get('u', F(0))
         d = frozen['d'] if frozen else req.get('d', F(0))
-        delta = max(F(0), u - d)
+        delta = anchors.head_delta(u, d, drill)
         sections = facts.rows('anchor_sections') if 'limits' in cfg else {}
         restored, witnesses = repairs(facts, req, sections, delta, mode)
         heights = req.get('heights')
@@ -100,7 +102,7 @@ def step(db, obj, mode='joint', *, fault=None):
         if fault:
             fault('before_river')
         if frozen:
-            receipt['river'] = river.advance(facts, frozen, heights)
+            receipt['river'] = river.advance(facts, frozen, heights, drill)
         db.execute('INSERT INTO events VALUES (?,?,?,?,?,?)', (scene, new_version, tick, key, dump(req), dump(receipt)))
         db.execute('UPDATE scenarios SET version=?,tick=? WHERE scene=?', (new_version, tick, scene))
     if fault:

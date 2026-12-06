@@ -101,6 +101,8 @@ def config(obj):
         allowed.add('limits')
     if mode in ('joint', 'river'):
         allowed |= {'U', 'D'}
+    if mode == 'joint':
+        allowed.add('backflow')
     fields(obj, allowed, base)
     result = dict(scene=text(obj['scene']), mode=mode, ticks=integer(obj['ticks'], 1, 120))
     for name in allowed & {'U', 'D'}:
@@ -109,6 +111,10 @@ def config(obj):
         if name in allowed:
             values = fields(obj.get(name, {}), SEGMENTS)
             result[name] = {s: integer(values.get(s, default), low, high) for s in SEGMENTS}
+    if 'backflow' in allowed:
+        flag = obj.get('backflow', False)
+        require(type(flag) is bool, 'INVALID_INPUT', 'backflow')
+        result['backflow'] = flag
     return result
 
 
@@ -121,6 +127,8 @@ def request(obj, mode):
         allowed.add('reset')
     if mode in ('joint', 'river'):
         allowed.add('inflow')
+    if mode == 'joint':
+        allowed.add('tailwater')
     if mode in ('river', 'anchors'):
         required.add('heights')
     if mode == 'anchors':
@@ -134,6 +142,8 @@ def request(obj, mode):
             require(value in ('HOLD', 'FILL', 'VENT'), 'INVALID_INPUT', 'valve')
     if 'inflow' in allowed:
         result['inflow'] = integer(obj.get('inflow', 0), 0, 100)
+    if 'tailwater' in obj:
+        result['tailwater'] = integer(obj['tailwater'], 0, 100)
     if 'tear' in obj:
         result['tear'] = segment(obj['tear'])
     for name in ('repair', 'reset'):

@@ -45,6 +45,7 @@ python3 -B -m unittest discover -s tests -v
 | `gas.A`、`gas.B` | `joint`、`air` | 0–6 整数 m³，各默认 6 |
 | `U`、`D` | `joint`、`river` | 0–100 整数 m³，各默认 0 |
 | `limits.A`、`limits.B` | `joint`、`anchors` | 1–100 整数 kN，各默认 20 |
+| `backflow` | `joint` | 布尔，默认 `false`，显式启用尾水倒灌演练 |
 
 ### 逐拍字段
 
@@ -59,6 +60,7 @@ python3 -B -m unittest discover -s tests -v
 | `repair` | `joint`、`air` | 可选，`segment`、`generation`、`witness` 全必填 |
 | `reset` | `joint`、`anchors` | 可选，`segment`、`generation`、`witness` 全必填，`joint` 另要求 `seal_generation`、`seal_witness` |
 | `inflow` | `joint`、`river` | U 外来水量，0–100 整数 m³，默认 0 |
+| `tailwater` | `joint` | D 外来水量，0–100 整数 m³，默认 0，仅启用 `backflow` 的场景可用 |
 | `heights.A`、`heights.B` | `river`、`anchors` | 均必填，取 0、1、2 m。河道使用有效高，锚固使用试算高 |
 | `u`、`d` | `anchors` | 均必填，取 0–12100 m，输入分母 1–1000 |
 
@@ -78,6 +80,7 @@ python3 -B -m unittest discover -s tests -v
 - 实际 `FILL` 充 `min(3,6−n)` m³，`VENT` 排 `min(3,n)` m³。有效档从 2、1、0 m 依次检查，`C=1+h/2` m³、`P=n/C` kPa，门槛分别 3、2、0 kPa。气量为 3 m³ 的完好服役袋达到 1 m、容积 `3/2` m³、压力 2 kPa。气账逐拍与累计核对期末气量等于期初加充入减排出、漏失和卸气。
 - U、D 固定床面标高 0 m，面积分别 2、4 m²。到批和外入后冻结 `u=W_U/2`、`d=W_D/4`。`Δ=max(0,u−d)`，锚固载荷 `2Δh` kN 用塌落前试算高，水流用裁定后有效高。
 - 若 `u≤max(d,h)`，该段越坝量为零。否则需求 `2(u−max(d,h))s` m³，`d>h` 时 `s=1/2`，其他为 1。各路乘共同配给因子 `min(1,W_U/R)`，其中 `R` 是总需求。下泄 `min(W_D,d)` m³，本站读数 `d≥3/2` 时为 `HIGH`，保留首次达到最大读数的拍号。期初无读数时峰值为 `null`。
+- 启用 `backflow` 的联合场景在 `d>u` 拍做倒灌结算：到期批按各自接收端交付（正向批 `water:拍:段` 到 D，回流批 `back:拍:段` 到 U），两端外来水都在冻结前计入，当拍新发的批仍在途一拍。锚固裁定、修补与复位校核改用 `|u−d|`。回流需求镜像正向算法：`2(d−max(u,h))s`，`u>h` 时 `s=1/2`。默认分配先保障自然出流 `min(W_D,d)`，再把剩余水头差预算 `(W_D−out−2W_U)/3` 按需求同比分给两段回流；该预算保证把当拍回流视为已到 U 后投影水头 U 不高于 D，拍末回流批实际仍在途中。回执给出 `direction`（`FORWARD`、`BACKFLOW`、`LEVEL`）、`returned` 与分端到量，与水批接收端一致。未启用的场景没有这些字段，输入与结果保持原口径。
 - 水账两侧分别是期末 U、D、在途及下泄之和，与期初 U、D、在途及外入之和。终局的未达水批照常保留。`audit` 从不可变期初配置和事件重办，比较指定版本及以前的实体记录和回执，列出差异的实体、标识和版本。
 
 ### 拒绝与重试

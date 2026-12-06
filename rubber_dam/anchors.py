@@ -8,6 +8,11 @@ def initial(facts, limits):
         facts.put('anchor_sections', s, dict(state='IN_SERVICE', generation=0, limit=F(limit)))
 
 
+def head_delta(u, d, backflow=False):
+    delta = F(u) - F(d)
+    return abs(delta) if backflow else max(F(0), delta)
+
+
 def validate_reset(section, evidence, delta):
     require(section['state'] == 'COLLAPSED', 'RESET_STATE')
     require(evidence['generation'] == section['generation'], 'STALE_WITNESS')
